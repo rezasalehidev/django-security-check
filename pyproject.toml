@@ -1,0 +1,71 @@
+[build-system]
+requires = ["hatchling>=1.24.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "django-security-check"
+version = "0.1.0"
+description = "AST-powered security auditor & auto-fixer for Django & Django REST Framework — detects raw SQLi, mark_safe XSS, @csrf_exempt, DRF AllowAny, insecure settings.py, template |safe, and hardcoded secrets with SARIF output."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+authors = [
+  { name = "rezasalehidev", email = "rezasalehidev@gmail.com" },
+]
+keywords = [
+  "django",
+  "drf",
+  "security",
+  "audit",
+  "owasp",
+  "static-analysis",
+  "ast",
+  "sarif",
+  "cli",
+]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Environment :: Console",
+  "Framework :: Django",
+  "Framework :: Django :: 4.2",
+  "Framework :: Django :: 5.0",
+  "Framework :: Django :: 5.1",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Security",
+  "Topic :: Software Development :: Quality Assurance",
+]
+dependencies = []
+
+[project.optional-dependencies]
+django = ["Django>=4.2"]
+
+[dependency-groups]
+dev = [
+  "pytest>=8.0.0",
+  "ruff>=0.6.0",
+]
+
+[project.urls]
+Homepage = "https://github.com/rezasalehidev/django-security-check"
+Repository = "https://github.com/rezasalehidev/django-security-check"
+Issues = "https://github.com/rezasalehidev/django-security-check/issues"
+
+[project.scripts]
+django-security-check = "django_security_check.cli:main"
+djsec = "django_security_check.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/django_security_check"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
