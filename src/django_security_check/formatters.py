@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from dataclasses import asdict
 
+from ._version import __version__
 from .rules_catalog import RULE_MAP
 from .types import ScanReport, SecurityFinding, Severity
 
@@ -75,6 +76,10 @@ def format_pretty_report(report: ScanReport, use_color: bool = True) -> str:
         f"Security Score: {_c(f'{summary.score}/100 (Grade {summary.grade})', score_color, use_color)}",
         f"Findings: {summary.total} total ({summary.critical} critical, {summary.high} high, {summary.medium} medium, {summary.low} low)",
     ]
+    if summary.baseline_suppressed > 0:
+        out.append(
+            _c(f"Baseline: {summary.baseline_suppressed} known issue(s) suppressed", "gray", use_color)
+        )
 
     if not report.findings:
         out.extend(["", _c("  ✓ No Django security issues detected.", "green", use_color), ""])
@@ -142,7 +147,7 @@ def format_sarif_report(report: ScanReport) -> str:
                 "tool": {
                     "driver": {
                         "name": "django-security-check",
-                        "version": "0.1.0",
+                        "version": __version__,
                         "rules": rules,
                     }
                 },
@@ -169,3 +174,54 @@ def format_sarif_report(report: ScanReport) -> str:
         ],
     }
     return json.dumps(sarif, indent=2)
+
+
+def format_markdown_report(report: ScanReport) -> str:
+    """Format a scan report as GitHub-Flavored Markdown for PRs and CI summaries."""
+    summary = report.summary
+    assert summary is not None
+
+    lines = [
+        "## Django Security Check Report",
+        "",
+        "| Metric | Value |",
+        "| :--- | :--- |",
+        f"| **Security Score** | **{summary.score}/100 (Grade {summary.grade})** |",
+        f"| **Files Scanned** | {summary.files_scanned} ({summary.duration_ms}ms) |",
+        f"| **Total Findings** | {summary.total} ({summary.critical} critical, {summary.high} high, {summary.medium} medium, {summary.low} low) |",
+        f"| **Auto-Fixable** | {summary.fixable} |",
+    ]
+    if summary.baseline_suppressed > 0:
+        lines.append(f"| **Baseline Suppressed** | {summary.baseline_suppressed} |")
+
+    lines.append("")
+    if not report.findings:
+        lines.append("No Django security issues detected.")
+        return "\n".join(lines)
+
+    lines.append("### Findings")
+    lines.append("")
+    for idx, finding in enumerate(report.findings, start=1):
+        fix_badge = " *(auto-fixable)*" if finding.auto_fix else ""
+        lines.append(
+            f"#### {idx}. `[{finding.severity.upper()}]` `{finding.rule_id}` — {finding.title}{fix_badge}"
+        )
+        lines.append("")
+        lines.append(f"- **Location:** `{finding.file_path}:{finding.line}:{finding.column}`")
+        lines.append(f"- **Issue:** {finding.message}")
+        lines.append(f"- **Fix:** {finding.recommendation}")
+        if finding.snippet:
+            lines.append("")
+            lines.append("```python")
+            lines.append(finding.snippet)
+            lines.append("```")
+        if finding.fix_example:
+            lines.append("")
+            lines.append("**Recommended example:**")
+            lines.append("")
+            lines.append("```python")
+            lines.append(finding.fix_example)
+            lines.append("```")
+        lines.append("")
+
+    return "\n".join(lines)

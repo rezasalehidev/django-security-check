@@ -62,6 +62,27 @@ RULE_DEFINITIONS: tuple[RuleDefinition, ...] = (
         description="hashlib.md5/sha1 for security or random.* for tokens/OTPs instead of secrets module.",
     ),
     RuleDefinition(
+        id="DJ009",
+        title="Unvalidated Open Redirect",
+        severity="high",
+        category="redirect",
+        description="Passing request-controlled URLs to redirect() or HttpResponseRedirect() without url_has_allowed_host_and_scheme() allows open redirect attacks.",
+    ),
+    RuleDefinition(
+        id="DJ010",
+        title="Path Traversal Risk via Request Input",
+        severity="high",
+        category="injection",
+        description="Using unvalidated request input in open(), os.path.join(), Path(), or FileResponse() can expose arbitrary server files.",
+    ),
+    RuleDefinition(
+        id="DJ011",
+        title="ORM Kwargs Injection or Mass Assignment via **request",
+        severity="high",
+        category="drf",
+        description="Unpacking request.GET, request.POST, or request.data directly into ORM methods (.filter(), .exclude(), .create(), .update()) allows relationship traversal or mass assignment.",
+    ),
+    RuleDefinition(
         id="DJSEC001",
         title="DEBUG = True Hardcoded in Settings",
         severity="critical",
@@ -102,6 +123,13 @@ RULE_DEFINITIONS: tuple[RuleDefinition, ...] = (
         severity="critical",
         category="secrets",
         description="Live API keys, private keys, or database URIs with passwords detected in source files.",
+    ),
+    RuleDefinition(
+        id="DJSEC007",
+        title="Hardcoded Database Password or Disabled Password Validators",
+        severity="high",
+        category="settings",
+        description="Hardcoding database credentials in DATABASES or setting AUTH_PASSWORD_VALIDATORS = [] weakens credential security.",
     ),
     RuleDefinition(
         id="DJTPL001",

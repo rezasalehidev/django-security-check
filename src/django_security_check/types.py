@@ -8,7 +8,7 @@ from typing import Literal
 
 Severity = Literal["critical", "high", "medium", "low"]
 FailThreshold = Literal["critical", "high", "medium", "low", "none"]
-OutputFormat = Literal["pretty", "json", "sarif"]
+OutputFormat = Literal["pretty", "json", "sarif", "markdown"]
 Grade = Literal["A", "B", "C", "D", "F"]
 
 
@@ -58,6 +58,7 @@ class ScanOptions:
     only_rules: tuple[str, ...] = ()
     ignore_paths: tuple[str, ...] = ()
     config_path: str | None = None
+    baseline_path: str | None = None
 
 
 @dataclass(frozen=True)
@@ -74,6 +75,7 @@ class ScanSummary:
     grade: Grade
     files_scanned: int
     duration_ms: int
+    baseline_suppressed: int = 0
 
 
 @dataclass(frozen=True)

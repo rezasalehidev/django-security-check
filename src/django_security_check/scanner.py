@@ -9,6 +9,7 @@ from pathlib import Path
 
 import tomllib
 
+from .baseline import filter_baseline_findings, load_baseline
 from .rules_ast import scan_python_ast_security
 from .rules_settings import scan_django_settings
 from .rules_templates_and_git import scan_django_template, scan_gitignore
@@ -51,20 +52,37 @@ _SEVERITY_PENALTY: dict[Severity, int] = {
 }
 
 
+def _load_toml_config(cfg_file: Path) -> dict[str, object]:
+    try:
+        data = tomllib.loads(cfg_file.read_text(encoding="utf-8"))
+    except (OSError, tomllib.TOMLDecodeError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    tool_cfg = data.get("tool", {})
+    if isinstance(tool_cfg, dict) and isinstance(tool_cfg.get("django-security-check"), dict):
+        return tool_cfg["django-security-check"]
+    return data
+
+
 def load_config(root: Path, explicit_path: str | None = None) -> dict[str, object]:
     """Load optional configuration from ``.djsecrc.json`` or ``pyproject.toml``."""
     if explicit_path:
         cfg_file = (root / explicit_path).resolve()
         if cfg_file.is_file():
+            if cfg_file.suffix.lower() == ".toml":
+                return _load_toml_config(cfg_file)
             try:
-                return json.loads(cfg_file.read_text(encoding="utf-8"))
+                data = json.loads(cfg_file.read_text(encoding="utf-8"))
+                return data if isinstance(data, dict) else {}
             except (OSError, json.JSONDecodeError):
                 return {}
 
     rc_file = root / ".djsecrc.json"
     if rc_file.is_file():
         try:
-            return json.loads(rc_file.read_text(encoding="utf-8"))
+            data = json.loads(rc_file.read_text(encoding="utf-8"))
+            return data if isinstance(data, dict) else {}
         except (OSError, json.JSONDecodeError):
             return {}
 
@@ -135,17 +153,34 @@ def exceeds_fail_threshold(
     return any(_SEVERITY_ORDER[f.severity] >= min_weight for f in findings)
 
 
+def meets_min_score(report: ScanReport, min_score: int | None) -> bool:
+    """Return True when ``report`` meets or exceeds ``min_score`` (or when unset)."""
+    if min_score is None:
+        return True
+    if report.summary is None:
+        return False
+    return report.summary.score >= min_score
+
+
+def _str_tuple(value: object) -> tuple[str, ...]:
+    if isinstance(value, (list, tuple)):
+        return tuple(str(item) for item in value if str(item).strip())
+    return ()
+
+
 def scan_django_project(options: ScanOptions) -> ScanReport:
     """Scan a Django/DRF project directory for security vulnerabilities."""
     started = time.monotonic()
     root = Path(options.root_dir).resolve()
     cfg = load_config(root, options.config_path)
 
-    cfg_ignore_rules = tuple(str(r) for r in cfg.get("ignore_rules", []))  # type: ignore[union-attr]
-    cfg_ignore_paths = tuple(str(p) for p in cfg.get("ignore_paths", []))  # type: ignore[union-attr]
+    cfg_ignore_rules = _str_tuple(cfg.get("ignore_rules"))
+    cfg_only_rules = _str_tuple(cfg.get("only_rules"))
+    cfg_ignore_paths = _str_tuple(cfg.get("ignore_paths"))
 
     ignore_rules = {r.upper() for r in (*cfg_ignore_rules, *options.ignore_rules)}
-    only_rules = {r.upper() for r in options.only_rules} if options.only_rules else None
+    effective_only = options.only_rules or cfg_only_rules
+    only_rules = {r.upper() for r in effective_only} if effective_only else None
     ignore_paths = (*cfg_ignore_paths, *options.ignore_paths)
 
     files = _discover_files(root, ignore_paths)
@@ -187,6 +222,16 @@ def scan_django_project(options: ScanOptions) -> ScanReport:
         key=lambda f: (-_SEVERITY_ORDER[f.severity], f.file_path, f.line)
     )
 
+    baseline_suppressed = 0
+    cfg_baseline = cfg.get("baseline")
+    baseline_raw = options.baseline_path or (
+        str(cfg_baseline) if isinstance(cfg_baseline, str) and cfg_baseline else None
+    )
+    if baseline_raw:
+        baseline_file = (root / baseline_raw).resolve()
+        baseline_fps = load_baseline(baseline_file)
+        filtered, baseline_suppressed = filter_baseline_findings(filtered, baseline_fps)
+
     critical = sum(1 for f in filtered if f.severity == "critical")
     high = sum(1 for f in filtered if f.severity == "high")
     medium = sum(1 for f in filtered if f.severity == "medium")
@@ -206,5 +251,6 @@ def scan_django_project(options: ScanOptions) -> ScanReport:
         grade=_compute_grade(score),
         files_scanned=len(files),
         duration_ms=int((time.monotonic() - started) * 1000),
+        baseline_suppressed=baseline_suppressed,
     )
     return ScanReport(root_dir=str(root), findings=filtered, summary=summary)

@@ -53,6 +53,38 @@ def _make(
     )
 
 
+def _scan_databases_dict(
+    dict_node: ast.Dict, file_path: str, lines: list[str]
+) -> list[SecurityFinding]:
+    """Detect non-empty string literal PASSWORD values inside DATABASES."""
+    found: list[SecurityFinding] = []
+    for val in dict_node.values:
+        if not isinstance(val, ast.Dict):
+            continue
+        for sub_key, sub_val in zip(val.keys, val.values):
+            if (
+                isinstance(sub_key, ast.Constant)
+                and isinstance(sub_key.value, str)
+                and sub_key.value.upper() == "PASSWORD"
+                and isinstance(sub_val, ast.Constant)
+                and isinstance(sub_val.value, str)
+                and sub_val.value.strip() != ""
+            ):
+                found.append(
+                    _make(
+                        rule_id="DJSEC007",
+                        file_path=file_path,
+                        node=sub_val,
+                        lines=lines,
+                        snippet_override='"PASSWORD": "***"',
+                        message="Database password is hardcoded as a string literal in DATABASES.",
+                        recommendation="Load database passwords from environment variables (e.g. `os.environ['DB_PASSWORD']` or `dj-database-url`).",
+                        fix_example="'PASSWORD': os.environ['DB_PASSWORD'],",
+                    )
+                )
+    return found
+
+
 def scan_django_settings(file_path: str, content: str) -> list[SecurityFinding]:
     """Inspect Django settings files for insecure production defaults."""
     try:
@@ -129,16 +161,36 @@ def scan_django_settings(file_path: str, content: str) -> list[SecurityFinding]:
                 and node.value.value is False
             ):
                 findings.append(
-                        _make(
-                            rule_id="DJSEC005",
-                            file_path=file_path,
-                            node=node,
-                            lines=lines,
-                            message=f"{name} = False weakens HTTPS/cookie protection.",
-                            recommendation=f"Set `{name} = True` in production settings.",
-                            fix_example=f"{name} = True",
-                        )
+                    _make(
+                        rule_id="DJSEC005",
+                        file_path=file_path,
+                        node=node,
+                        lines=lines,
+                        message=f"{name} = False weakens HTTPS/cookie protection.",
+                        recommendation=f"Set `{name} = True` in production settings.",
+                        fix_example=f"{name} = True",
                     )
+                )
+
+            elif name == "DATABASES" and isinstance(node.value, ast.Dict):
+                findings.extend(_scan_databases_dict(node.value, file_path, lines))
+
+            elif (
+                name == "AUTH_PASSWORD_VALIDATORS"
+                and isinstance(node.value, ast.List)
+                and len(node.value.elts) == 0
+            ):
+                findings.append(
+                    _make(
+                        rule_id="DJSEC007",
+                        file_path=file_path,
+                        node=node,
+                        lines=lines,
+                        message="AUTH_PASSWORD_VALIDATORS is empty, disabling Django password strength checks.",
+                        recommendation="Enable Django's built-in password validators for user accounts.",
+                        fix_example="AUTH_PASSWORD_VALIDATORS = [{'NAME': 'django.contrib.auth.password_validation.MinimumLengthValidator'}]",
+                    )
+                )
 
     if cors_all_node is not None and cors_creds_true:
         findings.append(
